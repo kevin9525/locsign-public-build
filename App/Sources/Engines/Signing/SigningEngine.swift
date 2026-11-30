@@ -8,6 +8,10 @@ enum SigningIdentity {
 
 final class SigningEngine {
     static let shared = SigningEngine()
+    static var signedDirectory: URL {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("SignedIPAs", isDirectory: true)
+    }
     private let queue = DispatchQueue(label: "com.locsign.signing", qos: .userInitiated)
 
     /// 权威入口（异步）。流程：unpack → 写 profile/entitlements/key → zsign 签名（cert 由
@@ -78,9 +82,7 @@ final class SigningEngine {
                 try PlistCodec.encodeXML(extensionInfo).write(to: url, options: .atomic)
             }
         }
-        let exports = try FileManager.default.url(for: .cachesDirectory, in: .userDomainMask,
-                                                   appropriateFor: nil, create: true)
-            .appendingPathComponent("SignedIPAs", isDirectory: true)
+        let exports = Self.signedDirectory
         try FileManager.default.createDirectory(at: exports, withIntermediateDirectories: true)
         let output = exports.appendingPathComponent("\(UUID().uuidString).ipa")
         do {

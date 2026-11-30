@@ -44,7 +44,7 @@ final class ManagedAppLibrary: ObservableObject {
     @Published private(set) var apps: [ManagedApp] = []
     @Published private(set) var loadError: String?
     private struct Manifest: Codable { let version: Int; let apps: [ManagedApp] }
-    private let directory: URL
+    let directory: URL
     private let launchID: UUID
     private let runningBundleID: String?
     private let currentProfileSHA256: String?
@@ -65,18 +65,30 @@ final class ManagedAppLibrary: ObservableObject {
 
     func reload() {
         do {
-            if FileManager.default.fileExists(atPath: manifestURL.path) {
-                let data = try Data(contentsOf: manifestURL)
-                guard data.count <= 10_485_760 else { throw failure("应用记录过大") }
-                let saved = try JSONDecoder().decode(Manifest.self, from: data)
-                guard saved.version == 1, saved.apps.count <= 1000, Set(saved.apps.map(\.id)).count == saved.apps.count,
-                      saved.apps.allSatisfy({ row in
-                          [row.sourceFile, row.pending?.sourceFile].compactMap { $0 }.allSatisfy(Self.validFilename)
-                      }) else { throw failure("应用记录格式无效") }
-                apps = saved.apps
-            } else { apps = [] }
+            apps = try readManifest() ?? []
             loadError = nil
         } catch { loadError = "读取应用记录失败，请解锁手机后重试：" + error.localizedDescription }
+    }
+
+    /// Read persisted references without modifying the live library during a storage preview.
+    func readManifest() throws -> [ManagedApp]? {
+        let attributes: [FileAttributeKey: Any]
+        do { attributes = try FileManager.default.attributesOfItem(atPath: manifestURL.path) }
+        catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+            return nil
+        }
+        guard attributes[.type] as? FileAttributeType == .typeRegular,
+              let size = attributes[.size] as? NSNumber, size.int64Value <= 10_485_760 else {
+            throw failure("应用记录格式无效或文件过大")
+        }
+        let data = try Data(contentsOf: manifestURL)
+        guard data.count <= 10_485_760 else { throw failure("应用记录过大") }
+        let saved = try JSONDecoder().decode(Manifest.self, from: data)
+        guard saved.version == 1, saved.apps.count <= 1000, Set(saved.apps.map(\.id)).count == saved.apps.count,
+              saved.apps.allSatisfy({ row in
+                  [row.sourceFile, row.pending?.sourceFile].compactMap { $0 }.allSatisfy(Self.validFilename)
+              }) else { throw failure("应用记录格式无效") }
+        return saved.apps
     }
 
     func prepare(source: URL, name: String, identity: ManagedApp.Identity, material: ProvisioningMaterial) async throws -> UUID {

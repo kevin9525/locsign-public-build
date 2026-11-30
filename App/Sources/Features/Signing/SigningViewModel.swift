@@ -127,6 +127,8 @@ final class SigningViewModel: ObservableObject {
     func suggestPersonalIdentifier(teamID: String) async {
         guard !busy,
               let ipaURL else { return }
+        let lock = settings?.beginOperation()
+        defer { if let lock { settings?.endOperation(lock) } }
         isPreparingIdentifier = true
         let operation = generation
         defer { isPreparingIdentifier = false; identifierTask = nil }
@@ -328,6 +330,8 @@ final class SigningViewModel: ObservableObject {
             identifierTeam = teamID
             return
         }
+        let lock = settings?.beginOperation()
+        defer { if let lock { settings?.endOperation(lock) } }
         isPreparingIdentifier = true
         let operation = generation
         defer { isPreparingIdentifier = false; identifierTask = nil }
@@ -443,6 +447,9 @@ final class SigningViewModel: ObservableObject {
     @discardableResult
     func importFile(_ url: URL, as input: SigningInput) async -> Bool {
         guard !busy else { return false }
+        // The other inputs are synchronous. Pairing writes require the settings to be idle.
+        let lock = input == .ipa ? settings?.beginOperation() : nil
+        defer { if let lock { settings?.endOperation(lock) } }
         isImporting = true
         defer { isImporting = false; isCancellingImport = false; importTask = nil }
         let scoped = url.startAccessingSecurityScopedResource()
@@ -549,6 +556,8 @@ final class SigningViewModel: ObservableObject {
 
     func sign() async {
         guard canSign, let ipaURL, let data = identityData, let profile else { return }
+        let lock = settings?.beginOperation()
+        defer { if let lock { settings?.endOperation(lock) } }
         isSigning = true
         error = nil
         discardOutput()
