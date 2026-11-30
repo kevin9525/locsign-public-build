@@ -29,7 +29,12 @@ struct ManagedApp {
         try fm.createSymbolicLink(at: alias, withDestinationURL: target)
         var failures: [String] = []
         let sample = URL(fileURLWithPath: CommandLine.arguments[1])
-        for (label, parent) in [("default", root), ("physical", physical), ("alias", alias)] {
+        var parents = [("default", root), ("physical", physical), ("alias", alias),
+                       ("private-tmp", URL(fileURLWithPath: "/private/tmp", isDirectory: true))]
+        let shortPath = root.path.hasPrefix("/private/") ? String(root.path.dropFirst(8)) : root.path
+        if shortPath.hasPrefix("/var/") { parents.append(("explicit-private", URL(fileURLWithPath: "/private" + shortPath, isDirectory: true))) }
+        for (label, parent) in parents {
+            print("CHECK_ROOT", label, parent.path, parent.standardizedFileURL.path, parent.appendingPathComponent("uncreated").standardizedFileURL.path)
             do {
                 let app = try ProvisioningIPAPreflight().inspect(sample, diagnosticRoot: parent)
                 print("BREEZE", label, app.bundleID, app.extensions.count)
