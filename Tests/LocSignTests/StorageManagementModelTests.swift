@@ -46,6 +46,19 @@ final class StorageManagementModelTests: XCTestCase {
         XCTAssertEqual(result.removedCount, 1)
     }
 
+    func testSharedSnapshotIsPublishedWhenTheRequestingViewGoesAway() async throws {
+        let (f, library, settings) = try fixture()
+        _ = try f.file(.signed, bytes: 9)
+        let model = StorageManagementModel(store: f.store(), library: library, settings: settings)
+        let departingView = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            try await model.refresh()
+        }
+        try await departingView.value
+        XCTAssertEqual(model.snapshot?.signedBytes, 9)
+        XCTAssertFalse(model.busy)
+    }
+
     func testSigningBusyAfterPreviewPreventsCleanup() async throws {
         let (f, library, settings) = try fixture()
         let cache = try f.file(.signed, bytes: 6)

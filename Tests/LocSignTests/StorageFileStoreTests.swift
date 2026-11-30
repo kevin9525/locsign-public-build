@@ -141,6 +141,21 @@ final class StorageFileStoreTests: XCTestCase {
         XCTAssertEqual(try store.scan(apps: []).cleanup.count, 0)
     }
 
+    func testStartupDirectoryUnavailableThenReadableRequiresRelaunchForCleanup() throws {
+        let f = try fixture()
+        let file = try f.file(.signed, bytes: 9)
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: f.signed.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: f.signed.path) }
+        let store = f.store()
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: f.signed.path)
+        let report = try store.scan(apps: [])
+        XCTAssertEqual(report.signedBytes, 9)
+        XCTAssertEqual(report.cleanup.count, 0)
+        XCTAssertTrue(report.warnings.contains { $0.contains("重新打开") })
+        XCTAssertTrue(f.exists(file))
+        XCTAssertEqual(try f.store().scan(apps: []).cleanup.count, 1)
+    }
+
     func testLinkSwappedAfterPreviewIsPreservedAlongWithItsTarget() throws {
         let f = try fixture()
         let path = try f.file(.signed, bytes: 4)
