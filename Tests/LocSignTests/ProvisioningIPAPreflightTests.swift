@@ -8,6 +8,16 @@ final class ProvisioningIPAPreflightTests: XCTestCase {
         XCTAssertEqual(try ProvisioningIPAPreflight().inspect(ipa), ProvisioningApp(bundleID: "com.test.app", name: "Test"))
     }
 
+    func testFirstPayloadDirectoryUnderDarwinPrivateVarAlias() throws {
+        // Both spellings denote the system's existing /var directory. The
+        // prospective child must remain anchored there before it exists.
+        let root = URL(fileURLWithPath: "/private/var", isDirectory: true)
+        let relative = UUID().uuidString + "/Payload/"
+        let destination = try ProvisioningIPAPreflight.ExtractionRoot(root).destination(for: relative)
+        XCTAssertEqual(destination.deletingLastPathComponent().deletingLastPathComponent().path,
+                       root.standardizedFileURL.path)
+    }
+
     func testRejectsCompressedResourceThatLiesAboutExpandedSize() throws {
         let ipa = try archive()
         try addMisreportedResource(to: ipa)

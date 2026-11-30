@@ -168,6 +168,10 @@ struct StorageFileStore: Sendable {
                 snapshot.warnings.append("部分\(folder.rawValue)无法读取或不是普通文件，已保留。")
             }
             let original = startup[folder]!
+            if inventory.couldList, !inventory.files.isEmpty,
+               !original.couldList || !original.unavailable.isDisjoint(with: inventory.files.keys) {
+                snapshot.warnings.append("启动时未能核对部分\(folder.rawValue)。解锁后重新打开 LocSign，即可重新核对。")
+            }
             for (name, file) in inventory.files {
                 if folder == .library && referenced.contains(name.lowercased()) {
                     snapshot.retainedBytes += file.size

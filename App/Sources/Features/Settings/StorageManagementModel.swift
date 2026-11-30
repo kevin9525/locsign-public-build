@@ -30,7 +30,9 @@ final class StorageManagementModel: ObservableObject {
         let worker = Task.detached(priority: .utility) { [store] in
             try store.scan(apps: state.apps, libraryReadable: state.readable, manifestPresent: state.present)
         }
-        return try await withTaskCancellationHandler { try await worker.value } onCancel: { worker.cancel() }
+        // This read populates the shared model, including when another view
+        // reopens it while the original requesting view is disappearing.
+        return try await worker.value
     }
 
     func refresh() async throws {
@@ -53,10 +55,10 @@ final class StorageManagementModel: ObservableObject {
         }
         do {
             let result = try await withTaskCancellationHandler { try await worker.value } onCancel: { worker.cancel() }
-            snapshot = try? await scan()
+            if let updated = try? await scan() { snapshot = updated }
             return result
         } catch {
-            snapshot = try? await scan()
+            if let updated = try? await scan() { snapshot = updated }
             throw error
         }
     }
