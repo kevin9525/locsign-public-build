@@ -107,20 +107,36 @@ struct ProvisioningIPAPreflight: Sendable {
             extensions: extensions.sorted { $0.bundleID < $1.bundleID })
     }
 
+    struct ExtractionRoot {
+        private let directory: URL
+        private let prefix: String
+
+        init(_ directory: URL) {
+            // Darwin can shorten /private/var for an existing directory but
+            // keep the longer spelling for a child that has not been created.
+            self.directory = directory.standardizedFileURL
+            prefix = self.directory.path.hasSuffix("/") ? self.directory.path : self.directory.path + "/"
+        }
+
+        func destination(for relativePath: String) throws -> URL {
+            let child = directory.appendingPathComponent(relativePath).standardizedFileURL
+            guard child.path.hasPrefix(prefix) else { throw ProvisioningError.unsupportedIPA("归档路径不受支持") }
+            return child
+        }
+    }
+
     /// Enforce limits against actual inflated bytes, not just ZIP headers.
     /// This workspace is read only by preflight, so executable modes are not
     /// needed. The caller removes the entire workspace on every exit path.
     private func unpack(_ archive: Archive, into directory: URL) throws {
         let fm = FileManager.default
         try fm.createDirectory(at: directory, withIntermediateDirectories: true)
-        let root = directory.standardizedFileURL.path + "/"
+        let root = ExtractionRoot(directory)
         var total: UInt64 = 0
         for entry in archive {
             try Task.checkCancellation()
-            let destination = directory.appendingPathComponent(entry.path).standardizedFileURL
-            guard destination.path.hasPrefix(root), entry.type != .symlink else {
-                throw unsupported("归档路径不受支持")
-            }
+            guard entry.type != .symlink else { throw unsupported("归档路径不受支持") }
+            let destination = try root.destination(for: entry.path)
             if entry.type == .directory {
                 guard entry.uncompressedSize == 0 else { throw unsupported("归档目录大小无效") }
                 try fm.createDirectory(at: destination, withIntermediateDirectories: true)
