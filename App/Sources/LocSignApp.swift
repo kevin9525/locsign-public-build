@@ -10,6 +10,7 @@ final class ApplicationServices: ObservableObject {
     let background: RenewalBackgroundService
     let location: LocationViewModel
     let ownRenewal: SelfRenewalModel
+    let storage: StorageManagementModel
     private var activating = false
 
     init() {
@@ -18,7 +19,12 @@ final class ApplicationServices: ObservableObject {
         let account = AppleIDProvisioningModel(settings: settings)
         let renewal = AppRenewalCoordinator(settings: settings, library: library, account: account)
         installation = settings; self.library = library; self.account = account; self.renewal = renewal
-        signing = SigningViewModel(settings: settings, library: library)
+        let signing = SigningViewModel(settings: settings, library: library)
+        self.signing = signing
+        let store = StorageFileStore(libraryDirectory: library.directory, signedDirectory: SigningEngine.signedDirectory,
+                                     temporaryDirectory: FileManager.default.temporaryDirectory)
+        storage = StorageManagementModel(store: store, library: library, settings: settings,
+                                         blocked: { signing.busy || renewal.isRunning || account.isBusy })
         background = RenewalBackgroundService(renewal: renewal, library: library, settings: settings)
         location = LocationViewModel(settings: settings)
         ownRenewal = SelfRenewalModel(defaults: settings.defaults)
@@ -55,7 +61,7 @@ struct LocSignApp: App {
                     .tag(Tab.location)
                 SettingsView(settings: services.installation, account: services.account, signing: services.signing,
                     renewal: services.renewal, ownRenewal: services.ownRenewal, library: services.library,
-                    background: services.background)
+                    background: services.background, storage: services.storage)
                     .tabItem { Label("设置", systemImage: "gearshape") }
                     .tag(Tab.settings)
             }

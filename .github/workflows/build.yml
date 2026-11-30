@@ -11,7 +11,8 @@ concurrency:
 jobs:
   build:
     runs-on: macos-15-intel
-    timeout-minutes: 60
+    # A cold Xcode build can take over an hour including both simulator and device.
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - name: Select Swift 6.2 capable Xcode

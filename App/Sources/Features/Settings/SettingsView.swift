@@ -10,6 +10,7 @@ struct SettingsView: View {
     @ObservedObject var ownRenewal: SelfRenewalModel
     @ObservedObject var library: ManagedAppLibrary
     let background: RenewalBackgroundService
+    let storage: StorageManagementModel
     @State private var showingAppleID = false
     @State private var confirmingClearPairing = false
     @State private var message: String?
@@ -86,6 +87,12 @@ struct SettingsView: View {
                         .disabled(busy)
                     }
                 } header: { Text("设备") } footer: { Text(pairingFooter) }
+
+                Section("本地文件") {
+                    NavigationLink {
+                        StorageManagementView(model: storage, operationInProgress: busy)
+                    } label: { Label("存储管理", systemImage: "internaldrive") }
+                }
 
                 Section("关于") {
                     LabeledContent("版本", value: versionText)
