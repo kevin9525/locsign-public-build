@@ -130,6 +130,21 @@ final class SigningProvisioningViewModelTests: XCTestCase {
     }
 
     @MainActor
+    func testUnauthorizedAppIDLookupOpensAccountSetupWithoutInstallingOrRetrying() async throws {
+        let fixture = try await setup(cache: false)
+        await fixture.engine.rejectProvision(.init(step: .findBundle, reason: .rejected(401)))
+        await fixture.model.installIPA(using: fixture.engine, account: account, teamID: "TEAM12345", canProvision: true)
+        XCTAssertTrue(fixture.model.needsAccountSetup)
+        XCTAssertTrue(fixture.model.error?.contains("查询应用标识") == true)
+        XCTAssertTrue(fixture.model.error?.contains("401") == true)
+        XCTAssertTrue(fixture.model.error?.contains("重新登录") == true)
+        let requests = await fixture.engine.requests
+        let installs = await fixture.installer.calls
+        XCTAssertEqual(requests.count, 1)
+        XCTAssertEqual(installs, 0)
+    }
+
+    @MainActor
     func testOneClickInstallFailureKeepsSignedFileAndDoesNotRetry() async throws {
         let fixture = try await setup(installFails: true)
         await fixture.model.installIPA(using: fixture.engine, account: account, teamID: "TEAM12345", canProvision: true)
@@ -382,6 +397,8 @@ private actor SigningDeviceProbeFixture: PairedDeviceProbing {
     func deviceUDID(host: String, pairingData: Data) async throws -> String { udid }
 }
 private actor SigningProvisioningEngineFixture: ProvisioningEngine {
+    private var serviceFailure: DeveloperServicesFailure?
+    func rejectProvision(_ failure: DeveloperServicesFailure) { serviceFailure = failure }
     nonisolated let started = XCTestExpectation(description: "Material request entered engine")
     private let delayed: Bool
     private let cache: Bool
@@ -402,6 +419,7 @@ private actor SigningProvisioningEngineFixture: ProvisioningEngine {
     func cancel() async {}
     func provision(request: ProvisioningRequest, confirmRevocation: @escaping @Sendable ([CertificateRevocation]) async -> Bool) async throws -> ProvisioningMaterial {
         requests.append(request)
+        if let serviceFailure { throw serviceFailure }
         if delayed {
             await withCheckedContinuation { continuation in self.continuation = continuation; started.fulfill() }
         }
