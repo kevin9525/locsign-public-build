@@ -81,7 +81,14 @@ final class AppleIDProvisioningModel: ObservableObject {
             else { authenticated = nil }
             let restored: ProvisioningAccount?
             if let authenticated { restored = authenticated }
-            else { restored = try await engine.restoreSigningAccount() }
+            else {
+                let cached = try await engine.restoreSigningAccount()
+                if providerEnabled && providerAccepted, let account, account.appleID != cached?.appleID {
+                    // Keep the identity that needs to log in, even if another account
+                    // owns the last usable offline signing material.
+                    restored = account
+                } else { restored = cached }
+            }
             try check(operation)
             setAccount(restored)
             requiresLogin = authenticated == nil

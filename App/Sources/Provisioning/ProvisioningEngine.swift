@@ -323,10 +323,10 @@ actor ProvisioningEngineLive: ProvisioningEngine {
             return try await request()
         } catch {
             guard DeveloperServicesError.isUnauthorized(error) else { throw error }
+            let matched = keychain.discardRejectedSession(used.account.id)
+            if session?.account.id == used.account.id { session = nil }
             try check(operation)
-            guard session?.account.id == used.account.id else { throw CancellationError() }
-            session = nil
-            guard keychain.discardRejectedSession(used.account.id) else { throw CancellationError() }
+            guard matched else { throw CancellationError() }
             throw error
         }
     }

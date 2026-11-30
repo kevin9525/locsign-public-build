@@ -36,6 +36,19 @@ final class AppleIDProvisioningModelTests: XCTestCase {
     }
 
     @MainActor
+    func testReauthenticationKeepsOriginalAppleIDWhenOfflineMaterialBelongsToAnotherAccount() async {
+        let model = ready(AccountSheetEngineFixture())
+        model.appleID = "second@example.com"
+        await model.logIn()
+        let selected = model.account
+        model.requireLogin()
+        await model.restore()
+        XCTAssertTrue(model.requiresLogin)
+        XCTAssertEqual(model.account, selected)
+        XCTAssertEqual(model.appleID, "second@example.com")
+    }
+
+    @MainActor
     func testDisabledProviderRestoresCachedSigningAccountWithoutLogin() async {
         let engine = AccountSheetEngineFixture()
         let model = AppleIDProvisioningModel { _ in engine }

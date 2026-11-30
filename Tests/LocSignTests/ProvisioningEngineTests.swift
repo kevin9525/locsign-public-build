@@ -107,6 +107,20 @@ final class ProvisioningEngineTests: XCTestCase {
         XCTAssertEqual(restored, fresh)
     }
 
+    func testSupersededRequestStillDiscardsItsRejectedSession() async throws {
+        let f = try setup(delayedProvision: true, failure: .init(step: .findBundle, reason: .rejected(401)))
+        let account = try await f.engine.logIn(appleID: "user@example.com", password: "synthetic", twoFactorCode: { nil })
+        let request = ProvisioningRequest(accountID: account.id, teamID: "TEAM", ipaURL: URL(fileURLWithPath: "/fixture.ipa"), deviceUDID: "UDID")
+        let pending = Task { try await f.engine.provision(request: request, confirmRevocation: { _ in false }) }
+        await fulfillment(of: [f.backend.provisionStarted], timeout: 2)
+        await f.engine.cancel()
+        f.backend.releaseProvision()
+        do { _ = try await pending.value; XCTFail("Cancelled request succeeded") }
+        catch { XCTAssertEqual(error as? ProvisioningError, .cancelled) }
+        let restored = try await f.engine.restoreAccount()
+        XCTAssertNil(restored)
+    }
+
     func testUnauthorizedAccountOverviewAndRevocationRequireReauthentication() async throws {
         for step in [DeveloperServicesStep.listBundles, .revokeCertificate] {
             let failure = DeveloperServicesFailure(step: step, reason: .rejected(401))

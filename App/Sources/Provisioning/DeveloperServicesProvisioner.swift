@@ -93,6 +93,7 @@ struct PendingSigningMaterial: Codable, Sendable {
     var certificate: DeveloperCertificate?
     // Optional for compatibility with previously saved pending keys.
     var awaitingCertificate: Bool? = nil
+    var issuanceAttempt: UUID? = nil
 }
 protocol ProvisioningMaterialStoring: Sendable {
     func loadPending() async throws -> PendingSigningMaterial?
@@ -165,6 +166,14 @@ struct DeveloperServicesProvisioner: Sendable {
 
         let certificates = try await gateway.listCertificates()
         var pending = try await store.loadPending()
+        if var saved = pending, saved.awaitingCertificate == true, let attempt = saved.issuanceAttempt,
+           UserDefaults.standard.bool(forKey: Self.rejectionKey(attempt)) {
+            saved.awaitingCertificate = false
+            saved.issuanceAttempt = nil
+            try await store.savePending(saved)
+            UserDefaults.standard.removeObject(forKey: Self.rejectionKey(attempt))
+            pending = saved
+        }
         var reusable: DeveloperCertificate?
         if let saved = pending, let local = saved.certificate,
            let remote = certificates.first(where: { $0.id == local.id && $0.serial == local.serial }),
@@ -258,7 +267,8 @@ struct DeveloperServicesProvisioner: Sendable {
                     }
                 } catch {
                     if Task.isCancelled || error is CancellationError { throw CancellationError() }
-                    // A failed lookup must not hide the actual creation rejection.
+                    if DeveloperServicesError.isUnauthorized(error) { throw error }
+                    // Keep the creation rejection for other unsuccessful lookups.
                 }
                 try Task.checkCancellation()
                 throw originalError
@@ -291,6 +301,8 @@ struct DeveloperServicesProvisioner: Sendable {
 
     private func issueOrRecover(_ identity: PendingSigningMaterial) async throws -> DeveloperCertificate {
         var pending = identity
+        let attempt = UUID()
+        pending.issuanceAttempt = attempt
         pending.awaitingCertificate = true
         // Commit uncertainty before the remote mutation. The guarded store rejects
         // late writes after cancellation, so a response-time commit is too late.
@@ -312,7 +324,16 @@ struct DeveloperServicesProvisioner: Sendable {
                 }
                 if definitelyRejected {
                     pending.awaitingCertificate = false
-                    try await store.savePending(pending)
+                    pending.issuanceAttempt = nil
+                    let rejection = error
+                    do { try await store.savePending(pending) }
+                    catch {
+                        guard DeveloperServicesError.isUnauthorized(rejection) else { throw error }
+                        // Keychain can lock in flight. Record only this attempt's UUID,
+                        // so a later login cannot resubmit a CSR with an unknown outcome.
+                        UserDefaults.standard.set(true, forKey: Self.rejectionKey(attempt))
+                        throw rejection
+                    }
                     throw error
                 }
             }
@@ -324,6 +345,10 @@ struct DeveloperServicesProvisioner: Sendable {
             }
             return certificate
         }
+    }
+
+    private static func rejectionKey(_ attempt: UUID) -> String {
+        "provisioning.rejectedCertificateRequest." + attempt.uuidString
     }
 
     private func recoverCertificate(for pending: PendingSigningMaterial,

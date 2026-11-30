@@ -94,6 +94,17 @@ final class DeveloperServicesProvisionerTests: XCTestCase {
         XCTAssertEqual(mutations, ["profile:bundle:cert:device"])
     }
 
+    func testUnauthorizedProfileRequeryRequestsLoginWithoutAnotherCreation() async throws {
+        let fixture = try setup(cached: true, missingProfile: true)
+        let failure = DeveloperServicesFailure(step: .listProfiles, reason: .rejected(401))
+        await fixture.gateway.setProfileConflict(availableAfterConflict: false)
+        await fixture.gateway.setProfileRequeryError(failure)
+        do { _ = try await run(fixture); XCTFail("Rejected lookup succeeded") }
+        catch { XCTAssertEqual(error as? DeveloperServicesFailure, failure) }
+        let mutations = await fixture.gateway.mutations
+        XCTAssertEqual(mutations, ["profile:bundle:cert:device"])
+    }
+
     func testProfileRequeryCancellationPropagatesWithoutAnotherCreation() async throws {
         let fixture = try setup(cached: true, missingProfile: true)
         await fixture.gateway.setProfileConflict(availableAfterConflict: false)
@@ -290,6 +301,23 @@ final class DeveloperServicesProvisionerTests: XCTestCase {
             let mutations = await fixture.gateway.mutations
             XCTAssertEqual(mutations, ["certificate", "certificate"])
         }
+    }
+
+    func testUnauthorizedIssuanceCanResumeAfterRejectedStateWriteWasLocked() async throws {
+        let fixture = try setup(cached: false)
+        await fixture.gateway.setIssuanceFailure(.rejected(401), step: .createCertificate)
+        await fixture.store.setFailClearingAttempt(true)
+        do { _ = try await run(fixture); XCTFail("Rejected issuance succeeded") }
+        catch { XCTAssertEqual(error as? DeveloperServicesFailure, .init(step: .createCertificate, reason: .rejected(401))) }
+        let saved = try await fixture.store.loadPending()
+        XCTAssertEqual(saved?.awaitingCertificate, true)
+        let mutations = await fixture.gateway.mutations
+        XCTAssertEqual(mutations, ["certificate"])
+        await fixture.store.setFailClearingAttempt(false)
+        await fixture.gateway.setIssuanceFailure(nil)
+        _ = try await run(fixture)
+        let retried = await fixture.gateway.mutations
+        XCTAssertEqual(retried, ["certificate", "certificate"])
     }
 
     func testPostIssuanceLookupRejectionKeepsRecoveryState() async throws {
@@ -496,12 +524,15 @@ private actor PendingStoreFixture: ProvisioningMaterialStoring {
     var invalidated: [String] = []
     private var failWrites = false
     private var failAwaitingWrite = false
+    private var failClearingAttempt = false
     init(pending: PendingSigningMaterial?) { self.pending = pending }
     func setFailWrites() { failWrites = true }
     func setFailAwaitingWrite() { failAwaitingWrite = true }
+    func setFailClearingAttempt(_ value: Bool) { failClearingAttempt = value }
     func loadPending() async throws -> PendingSigningMaterial? { pending }
     func savePending(_ material: PendingSigningMaterial) async throws {
         try Task.checkCancellation()
+        if failClearingAttempt && material.awaitingCertificate == false { throw URLError(.cannotWriteToFile) }
         if failWrites || (failAwaitingWrite && material.awaitingCertificate == true) { throw URLError(.cannotWriteToFile) }
         pending = material
     }
