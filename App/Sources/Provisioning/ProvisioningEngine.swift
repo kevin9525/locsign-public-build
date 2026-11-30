@@ -97,11 +97,10 @@ actor ProvisioningEngineLive: ProvisioningEngine {
 
     func restoreAccount() async throws -> ProvisioningAccount? {
         try Task.checkCancellation()
-        guard let data = try keychain.read(account: "", provider: "engine", team: "", key: "session") else {
+        guard let saved = try keychain.restorableSession() else {
             session = nil
             return nil
         }
-        let saved = try JSONDecoder().decode(AppleAccountSession.self, from: data)
         guard saved.providerID == configuration.providerID, saved.token.expiry > Date(),
               !saved.token.token.isEmpty, !saved.token.adsid.isEmpty, !saved.account.teams.isEmpty else {
             backend?.invalidate()
@@ -210,12 +209,13 @@ actor ProvisioningEngineLive: ProvisioningEngine {
         let store = GuardedProvisioningStore(engine: self, operation: operation,
                                              account: session.account.appleID, team: request.teamID)
         do {
-            let material = try await context.provision(request: request, session: session, store: store,
-                confirmRevocation: { candidates in
+            let material = try await authenticatedRequest(session, operation: operation) {
+                try await context.provision(request: request, session: session, store: store) { candidates in
                     guard await self.isCurrent(operation) else { return false }
                     let confirmed = await confirmRevocation(candidates)
                     return await self.isCurrent(operation) && confirmed
-                })
+                }
+            }
             try check(operation)
             guard let pending = try loadPending(operation: operation, account: session.account.appleID, team: request.teamID),
                   let certificate = pending.certificate, let der = certificate.der,
@@ -292,8 +292,9 @@ actor ProvisioningEngineLive: ProvisioningEngine {
         }
         let store = GuardedProvisioningStore(engine: self, operation: operation,
                                              account: session.account.appleID, team: teamID)
-        let overview = try await context.accountOverview(teamID: teamID, session: session, store: store,
-                                                         localCertificateIDs: local)
+        let overview = try await authenticatedRequest(session, operation: operation) {
+            try await context.accountOverview(teamID: teamID, session: session, store: store, localCertificateIDs: local)
+        }
         try check(operation)
         return overview
     }
@@ -308,8 +309,26 @@ actor ProvisioningEngineLive: ProvisioningEngine {
         // remote revocation, so later installs request a new certificate.
         let store = GuardedProvisioningStore(engine: self, operation: operation,
                                              account: session.account.appleID, team: teamID)
-        try await context.revokeCertificate(certificate, teamID: teamID, session: session, store: store)
+        try await authenticatedRequest(session, operation: operation) {
+            try await context.revokeCertificate(certificate, teamID: teamID, session: session, store: store)
+        }
         try check(operation)
+    }
+
+    private func authenticatedRequest<Value: Sendable>(_ used: AppleAccountSession, operation: UUID,
+                                                       _ request: () async throws -> Value) async throws -> Value {
+        guard let current = try keychain.restorableSession() else { throw ProvisioningError.invalidAccount }
+        guard current.account.id == used.account.id else { throw CancellationError() }
+        do {
+            return try await request()
+        } catch {
+            guard DeveloperServicesError.isUnauthorized(error) else { throw error }
+            try check(operation)
+            guard session?.account.id == used.account.id else { throw CancellationError() }
+            session = nil
+            guard keychain.discardRejectedSession(used.account.id) else { throw CancellationError() }
+            throw error
+        }
     }
 
     private func currentSession(accountID: UUID, teamID: String) throws -> AppleAccountSession {

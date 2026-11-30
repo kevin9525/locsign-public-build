@@ -314,7 +314,7 @@ final class SigningViewModel: ObservableObject {
             if generation == operation { self.error = nil; stage = SelfInstallationAwaitingVerification.message }
         } catch {
             if generation == operation {
-                if error as? ProvisioningError == .invalidAccount { needsAccountSetup = true }
+                if ProvisioningError.requiresLogin(after: error) { needsAccountSetup = true }
                 self.error = stage.replacingOccurrences(of: "…", with: "") + "：" + safeMessage(error)
                 stage = error is CancellationError ? "已取消" : "操作未完成"
             }

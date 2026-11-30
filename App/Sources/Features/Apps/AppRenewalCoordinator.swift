@@ -85,7 +85,7 @@ final class AppRenewalCoordinator: ObservableObject {
                     stage = SelfInstallationAwaitingVerification.message
                 } catch {
                     succeeded = false
-                    if error as? ProvisioningError == .invalidAccount { account.requireLogin() }
+                    if ProvisioningError.requiresLogin(after: error) { account.requireLogin() }
                     let message = error is CancellationError ? "续签已暂停，下次打开 App 时重试" : ProvisioningRedaction.redact(error.localizedDescription)
                     self.error = message
                     try? library.fail(id: id, message: message, preservePending: app.identity.signingBundleID == runningBundleID)

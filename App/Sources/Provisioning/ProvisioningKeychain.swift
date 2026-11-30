@@ -62,11 +62,22 @@ final class ProvisioningKeychain: @unchecked Sendable {
     private let api: ProvisioningKeychainAPI
     private let serviceName: String
     private let lock = NSRecursiveLock()
+    private let rejectionDefaults: UserDefaults?
+    private var rejectedSessionIDs: Set<String> {
+        didSet {
+            guard rejectedSessionIDs != oldValue else { return }
+            rejectionDefaults?.set(Array(rejectedSessionIDs), forKey: Self.rejectionsKey)
+        }
+    }
+    private static let rejectionsKey = "provisioning.rejectedSessionIDs"
     private static let markerContents = Data("LocSign provisioning installation marker v1\n".utf8)
 
-    init(api: ProvisioningKeychainAPI? = nil, service: String = ProvisioningKeychain.service) {
+    init(api: ProvisioningKeychainAPI? = nil, service: String = ProvisioningKeychain.service,
+         rejectionDefaults: UserDefaults? = nil) {
         self.api = api ?? SystemProvisioningKeychainAPI()
         self.serviceName = service
+        self.rejectionDefaults = rejectionDefaults
+        self.rejectedSessionIDs = Set(rejectionDefaults?.stringArray(forKey: Self.rejectionsKey) ?? [])
         self.accessibility = kSecAttrAccessibleWhenUnlockedThisDeviceOnly as String
     }
 
@@ -78,6 +89,42 @@ final class ProvisioningKeychain: @unchecked Sendable {
             guard status == errSecSuccess else { throw provisioningKeychainError(status) }
             guard let data else { throw provisioningKeychainError(errSecDecode) }
             return data
+        }
+    }
+
+    private func storedSession() throws -> AppleAccountSession? {
+        guard let data = try read(account: "", provider: "engine", team: "", key: "session") else { return nil }
+        return try JSONDecoder().decode(AppleAccountSession.self, from: data)
+    }
+
+    func restorableSession() throws -> AppleAccountSession? {
+        try lock.withLock {
+            let saved = try storedSession()
+            if let saved, rejectedSessionIDs.contains(saved.account.id.uuidString) {
+                // The phone may have locked between the request and Apple's reply.
+                // Retry the deletion on an unlocked read without returning this token.
+                _ = discardRejectedSession(saved.account.id)
+                return nil
+            }
+            rejectedSessionIDs.removeAll()
+            return saved
+        }
+    }
+
+    /// Returns false if another login has already replaced this session.
+    func discardRejectedSession(_ id: UUID) -> Bool {
+        lock.withLock {
+            do {
+                if let saved = try storedSession() {
+                    guard saved.account.id == id else { return false }
+                    try remove(account: "", provider: "engine", team: "", key: "session")
+                }
+                rejectedSessionIDs.remove(id.uuidString)
+            } catch {
+                // Persist only the opaque handle so a relaunch can finish the deletion.
+                rejectedSessionIDs.insert(id.uuidString)
+            }
+            return true
         }
     }
 

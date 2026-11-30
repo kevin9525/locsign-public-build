@@ -63,6 +63,10 @@ enum ProvisioningError: LocalizedError, Equatable {
     case revocationDeclined
     case remote(String)
 
+    static func requiresLogin(after error: Error) -> Bool {
+        (error as? ProvisioningError) == .invalidAccount || DeveloperServicesError.isUnauthorized(error)
+    }
+
     var errorDescription: String? {
         switch self {
         case .cancelled: return "操作已取消"

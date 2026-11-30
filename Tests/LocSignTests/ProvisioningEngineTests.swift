@@ -1,3 +1,4 @@
+import Security
 import XCTest
 import XKit
 @testable import LocSign
@@ -100,7 +101,8 @@ final class ProvisioningEngineTests: XCTestCase {
         let other = try engine(keychain: f.keychain, marker: f.marker, backend: f.backend)
         let fresh = try await other.logIn(appleID: old.appleID, password: "synthetic", twoFactorCode: { nil })
         f.backend.releaseProvision()
-        do { _ = try await pending.value; XCTFail("Old operation succeeded") } catch {}
+        do { _ = try await pending.value; XCTFail("Old operation succeeded") }
+        catch { XCTAssertTrue(error is CancellationError) }
         let restored = try await other.restoreAccount()
         XCTAssertEqual(restored, fresh)
     }
@@ -123,6 +125,26 @@ final class ProvisioningEngineTests: XCTestCase {
         }
     }
 
+    func testLockedKeychainRejectionSurvivesRelaunchAndRemovesOnlyTheOldSession() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let api = SpyProvisioningKeychainAPI()
+        let failure = DeveloperServicesFailure(step: .findBundle, reason: .rejected(401))
+        let f = try setup(failure: failure, keychain: ProvisioningKeychain(api: api, rejectionDefaults: defaults))
+        let account = try await f.engine.logIn(appleID: "user@example.com", password: "synthetic", twoFactorCode: { nil })
+        api.deleteStatus = errSecInteractionNotAllowed
+        let request = ProvisioningRequest(accountID: account.id, teamID: "TEAM", ipaURL: URL(fileURLWithPath: "/fixture.ipa"), deviceUDID: "UDID")
+        do { _ = try await f.engine.provision(request: request, confirmRevocation: { _ in false }); XCTFail("Rejected request succeeded") }
+        catch { XCTAssertEqual(error as? DeveloperServicesFailure, failure) }
+        let reopened = ProvisioningKeychain(api: api, rejectionDefaults: defaults)
+        XCTAssertNotNil(try reopened.read(account: "", provider: "engine", team: "", key: "session"))
+        XCTAssertNil(try reopened.restorableSession())
+        api.deleteStatus = errSecSuccess
+        XCTAssertNil(try reopened.restorableSession())
+        XCTAssertNil(try reopened.read(account: "", provider: "engine", team: "", key: "session"))
+    }
+
     func testProviderMismatchAndExpiredSessionRequireLogin() async throws {
         let fixture = try setup()
         _ = try await fixture.engine.logIn(appleID: "user@example.com", password: "synthetic-password", twoFactorCode: { nil })
@@ -135,8 +157,8 @@ final class ProvisioningEngineTests: XCTestCase {
 
     private struct Fixture { let engine: ProvisioningEngineLive; let keychain: ProvisioningKeychain; let marker: URL; let backend: EngineBackendFixture }
     private func setup(delayedLogin: Bool = false, delayedProvision: Bool = false, expired: Bool = false,
-                       failure: DeveloperServicesFailure? = nil) throws -> Fixture {
-        let keychain = ProvisioningKeychain(api: SpyProvisioningKeychainAPI())
+                       failure: DeveloperServicesFailure? = nil,
+                       keychain: ProvisioningKeychain = ProvisioningKeychain(api: SpyProvisioningKeychainAPI())) throws -> Fixture {
         let marker = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathComponent("marker")
         addTeardownBlock { try? FileManager.default.removeItem(at: marker.deletingLastPathComponent()) }
         let backend = EngineBackendFixture(delayedLogin: delayedLogin, delayedProvision: delayedProvision, expired: expired, failure: failure)

@@ -20,7 +20,7 @@ final class DeveloperAccountModel: ObservableObject {
 
     var unavailableReason: String? {
         guard account.account != nil else { return "请先在“Apple ID 与签名设置”中登录 Apple ID。" }
-        if account.requiresLogin { return "Apple ID 登录已过期，请重新登录后再查看。" }
+        if account.requiresLogin { return "请在“Apple ID 与签名设置”中重新登录后再查看。" }
         if account.teamID.isEmpty { return "请先在“Apple ID 与签名设置”中选择团队。" }
         if !account.providerEnabled || !account.providerAccepted { return "请先启用并确认 Anisette 提供方。" }
         if account.engine == nil { return "Apple ID 服务尚未就绪，请稍后刷新。" }
@@ -81,7 +81,7 @@ final class DeveloperAccountModel: ObservableObject {
     }
 
     private func handle(_ error: Error) {
-        if (error as? ProvisioningError) == .invalidAccount { account.requireLogin() }
+        if ProvisioningError.requiresLogin(after: error) { account.requireLogin() }
         self.error = Self.message(error)
     }
 

@@ -20,9 +20,15 @@ enum DeveloperServicesError: LocalizedError, Equatable {
     case certificateRecoveryPending
     case capabilityVerificationFailed
 
+    static func isUnauthorized(_ error: Error) -> Bool {
+        let reason = (error as? DeveloperServicesFailure)?.reason ?? (error as? DeveloperServicesError)
+        return reason == .rejected(401)
+    }
+
     var errorDescription: String? {
         switch self {
         case .certificateQuota: return "Apple 开发者服务拒绝申请：开发证书数量已达上限"
+        case .rejected(401): return "Apple Developer Services 拒绝了当前登录（HTTP 401），请重新登录原 Apple ID"
         case .rejected(let status): return "Apple Developer Services 请求被拒绝（HTTP \(status)）"
         case .appleRejected(let code): return "Apple Developer Services 请求被拒绝（Apple \(code)）"
         case .invalidResponse: return "Apple Developer Services 返回的数据无效，无法继续申请材料"

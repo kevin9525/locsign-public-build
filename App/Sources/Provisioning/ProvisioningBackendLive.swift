@@ -71,8 +71,10 @@ final class ProvisioningBackendLive: ProvisioningBackend, @unchecked Sendable {
 }
 
 extension ProvisioningEngineLive {
+    private static let sharedKeychain = ProvisioningKeychain(rejectionDefaults: .standard)
+
     static func live(configuration: AnisetteProviderConfiguration) throws -> ProvisioningEngineLive {
-        let keychain = ProvisioningKeychain()
+        let keychain = sharedKeychain
         let directory = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
         return try ProvisioningEngineLive(configuration: configuration, keychain: keychain,
             markerURL: directory.appendingPathComponent("Provisioning/installation-v1"),

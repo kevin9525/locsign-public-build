@@ -7,6 +7,7 @@ struct AppleIDProvisioningSheet: View {
     var cancelInstallation: (() -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @State private var operation: Task<Void, Never>?
+    @State private var showingManualLogin = false
 
     private var busy: Bool { operation != nil || account.isBusy || signing.busy }
 
@@ -34,6 +35,14 @@ struct AppleIDProvisioningSheet: View {
                                 Text("\(team.name)（\(team.id)）").tag(team.id)
                             }
                         }.disabled(busy)
+                        if account.requiresLogin || showingManualLogin {
+                            loginFields
+                        } else {
+                            Button("重新登录 Apple ID") {
+                                account.appleID = identity.appleID
+                                showingManualLogin = true
+                            }.disabled(busy)
+                        }
                         NavigationLink("证书与 App ID 管理") { DeveloperAccountView(account: account, blocked: busy) }
                             .disabled(busy || account.teamID.isEmpty || account.requiresLogin)
                         Button("退出并清除本机账号资料", role: .destructive) {
@@ -70,19 +79,8 @@ struct AppleIDProvisioningSheet: View {
                             .font(.footnote).foregroundStyle(.secondary)
 
                     }
-                }
-                if account.account == nil || account.requiresLogin {
-                    Section("登录 Apple ID") {
-                        TextField("Apple ID", text: $account.appleID)
-                            .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.emailAddress)
-                            .disabled(busy)
-                        SecureField("密码", text: $account.password).disabled(busy)
-                        Button("登录") { start { await account.logIn() } }
-                            .disabled(busy || !account.providerEnabled || !account.providerAccepted ||
-                                      account.appleID.isEmpty || account.password.isEmpty)
-                        Text(account.requiresLogin && account.account != nil ? "本机材料仍可使用；申请新材料需要重新登录。密码仅用于本次登录。" : "密码仅用于本次 Apple 登录，提交、取消或离开页面时清空。会话和签名私钥保存在此设备的专用 Keychain。")
-                            .font(.footnote).foregroundStyle(.secondary)
-                    }
+                } else {
+                    Section("登录 Apple ID") { loginFields }
                 }
                 if account.awaitingCode {
                     Section("Apple 二次验证") {
@@ -111,7 +109,7 @@ struct AppleIDProvisioningSheet: View {
                 if let continueInstallation {
                     Section {
                         Button("保存并继续安装", action: continueInstallation)
-                            .disabled(busy || account.account == nil || account.teamID.isEmpty || account.requiresLogin || !account.providerAccepted || !account.providerEnabled)
+                            .disabled(busy || account.account == nil || account.teamID.isEmpty || account.requiresLogin || showingManualLogin || !account.providerAccepted || !account.providerEnabled)
                     }
                 }
                 if busy {
@@ -162,6 +160,22 @@ struct AppleIDProvisioningSheet: View {
                 account.password = ""; account.code = ""
             }
         }
+    }
+
+    @ViewBuilder private var loginFields: some View {
+        TextField("Apple ID", text: $account.appleID)
+            .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.emailAddress)
+            .disabled(busy)
+        SecureField("密码", text: $account.password).disabled(busy)
+        Button("登录") {
+            start {
+                await account.logIn()
+                if account.error == nil && !account.requiresLogin { showingManualLogin = false }
+            }
+        }.disabled(busy || !account.providerEnabled || !account.providerAccepted ||
+                   account.appleID.isEmpty || account.password.isEmpty)
+        Text("密码仅用于本次 Apple 登录。重新登录会保留本机签名材料。")
+            .font(.footnote).foregroundStyle(.secondary)
     }
 
     private func start(_ action: @escaping @MainActor () async -> Void) {
