@@ -1,17 +1,30 @@
 import BackgroundTasks
 import UIKit
 import UserNotifications
+import Combine
 
 @MainActor
-final class RenewalBackgroundService {
+final class RenewalBackgroundService: ObservableObject {
     static let identifier = "com.locsign.renew-apps"
+    @Published private(set) var scheduleState: RenewalScheduleState = .notChecked
+    @Published private(set) var lastScheduleCheck: Date?
+    @Published private(set) var notificationAuthorization: UNAuthorizationStatus?
+    @Published private(set) var backgroundRefreshStatus: UIApplication.BackgroundRefreshStatus?
+    @Published private(set) var isRefreshingStatus = false
     private let renewal: AppRenewalCoordinator
     private let library: ManagedAppLibrary
     private let settings: InstallationSettings
     private var registered = false
+    private let system: any RenewalSystemAccess
+    private let now: () -> Date
+    private let runningBundleID: String?
 
-    init(renewal: AppRenewalCoordinator, library: ManagedAppLibrary, settings: InstallationSettings) {
+    init(renewal: AppRenewalCoordinator, library: ManagedAppLibrary, settings: InstallationSettings,
+         system: (any RenewalSystemAccess)? = nil, now: @escaping () -> Date = Date.init,
+         runningBundleID: String? = Bundle.main.bundleIdentifier) {
         self.renewal = renewal; self.library = library; self.settings = settings
+        self.system = system ?? SystemRenewalAccess()
+        self.now = now; self.runningBundleID = runningBundleID
         renewal.notifyFailure = { name in
             let content = UNMutableNotificationContent()
             content.title = "LocSign 续签需要处理"
@@ -63,24 +76,27 @@ final class RenewalBackgroundService {
     }
 
     func requestNotifications() async -> Bool {
-        (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])) ?? false
+        await system.requestNotifications()
     }
     func requestNotificationsIfNeeded() async {
         guard renewal.enabled else { return }
-        let authorization = await UNUserNotificationCenter.current().notificationSettings()
-        if authorization.authorizationStatus == .notDetermined { _ = await requestNotifications() }
+        let authorization = await system.notificationAuthorization()
+        if authorization == .notDetermined { _ = await requestNotifications() }
+    }
+    func refreshSystemStatus() async {
+        _ = await system.notificationAuthorization()
     }
     func schedule() {
-        BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.identifier)
+        system.cancelRequest(identifier: Self.identifier)
         guard renewal.enabled else { return }
-        let next = library.apps.compactMap { AppRenewalPolicy.nextDate($0, now: Date(), runningBundleID: Bundle.main.bundleIdentifier) }.min()
+        let next = library.apps.compactMap { AppRenewalPolicy.nextDate($0, now: now(), runningBundleID: runningBundleID) }.min()
         // Locked startup may make the protected manifest unavailable; retry
         // later rather than permanently losing the OS scheduling opportunity.
         guard next != nil || library.loadError != nil else { return }
         let request = BGProcessingTaskRequest(identifier: Self.identifier)
-        request.earliestBeginDate = next ?? Date().addingTimeInterval(AppRenewalPolicy.retryInterval)
+        request.earliestBeginDate = next ?? now().addingTimeInterval(AppRenewalPolicy.retryInterval)
         request.requiresNetworkConnectivity = true
         request.requiresExternalPower = false
-        try? BGTaskScheduler.shared.submit(request)
+        try? system.submit(request)
     }
 }
