@@ -53,7 +53,7 @@ enum RenewalScheduleState: Equatable {
     var guidance: String {
         switch self {
         case .notChecked:
-            return "本次打开尚未安排后台任务。完成当前操作后，打开签名页或让 App 进入后台时会再次检查。"
+            return "本次打开尚未安排后台任务。完成当前操作后，让 LocSign 进入后台再重新打开时会再次检查。"
         case .disabled:
             return "可返回设置开启自动续签，或在签名页手动续签。"
         case .noEligibleApps:
