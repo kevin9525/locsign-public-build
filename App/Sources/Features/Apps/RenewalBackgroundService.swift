@@ -18,6 +18,7 @@ final class RenewalBackgroundService: ObservableObject {
     private let system: any RenewalSystemAccess
     private let now: () -> Date
     private let runningBundleID: String?
+    private var statusRevision = UUID()
 
     init(renewal: AppRenewalCoordinator, library: ManagedAppLibrary, settings: InstallationSettings,
          system: (any RenewalSystemAccess)? = nil, now: @escaping () -> Date = Date.init,
@@ -76,27 +77,48 @@ final class RenewalBackgroundService: ObservableObject {
     }
 
     func requestNotifications() async -> Bool {
-        await system.requestNotifications()
+        let allowed = await system.requestNotifications()
+        await refreshSystemStatus()
+        return allowed
     }
     func requestNotificationsIfNeeded() async {
         guard renewal.enabled else { return }
-        let authorization = await system.notificationAuthorization()
-        if authorization == .notDetermined { _ = await requestNotifications() }
+        await refreshSystemStatus()
+        guard renewal.enabled, !Task.isCancelled else { return }
+        if notificationAuthorization == .notDetermined { _ = await requestNotifications() }
     }
     func refreshSystemStatus() async {
-        _ = await system.notificationAuthorization()
+        let revision = UUID()
+        statusRevision = revision
+        isRefreshingStatus = true
+        defer { if statusRevision == revision { isRefreshingStatus = false } }
+        let authorization = await system.notificationAuthorization()
+        guard statusRevision == revision, !Task.isCancelled else { return }
+        notificationAuthorization = authorization
+        backgroundRefreshStatus = system.backgroundRefreshStatus
     }
     func schedule() {
+        let date = now()
+        lastScheduleCheck = date
         system.cancelRequest(identifier: Self.identifier)
-        guard renewal.enabled else { return }
-        let next = library.apps.compactMap { AppRenewalPolicy.nextDate($0, now: now(), runningBundleID: runningBundleID) }.min()
+        guard renewal.enabled else { scheduleState = .disabled; return }
+        let next = library.apps.compactMap { AppRenewalPolicy.nextDate($0, now: date, runningBundleID: runningBundleID) }.min()
         // Locked startup may make the protected manifest unavailable; retry
         // later rather than permanently losing the OS scheduling opportunity.
-        guard next != nil || library.loadError != nil else { return }
+        guard next != nil || library.loadError != nil else { scheduleState = .noEligibleApps; return }
+        let earliest = next ?? date.addingTimeInterval(AppRenewalPolicy.retryInterval)
         let request = BGProcessingTaskRequest(identifier: Self.identifier)
-        request.earliestBeginDate = next ?? now().addingTimeInterval(AppRenewalPolicy.retryInterval)
+        request.earliestBeginDate = earliest
         request.requiresNetworkConnectivity = true
         request.requiresExternalPower = false
-        try? system.submit(request)
+        do {
+            try system.submit(request)
+            scheduleState = .submitted(earliest: earliest, awaitingLocalData: library.loadError != nil)
+        } catch {
+            let issue = RenewalSchedulingIssue(error: error)
+            scheduleState = .failed(issue)
+            // Only our fixed classification is logged; system error text may contain private data.
+            AppLogger.log(.warn, "续签后台调度", issue.guidance)
+        }
     }
 }

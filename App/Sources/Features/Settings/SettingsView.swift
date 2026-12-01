@@ -9,7 +9,7 @@ struct SettingsView: View {
     @ObservedObject var renewal: AppRenewalCoordinator
     @ObservedObject var ownRenewal: SelfRenewalModel
     @ObservedObject var library: ManagedAppLibrary
-    let background: RenewalBackgroundService
+    @ObservedObject var background: RenewalBackgroundService
     let storage: StorageManagementModel
     @State private var showingAppleID = false
     @State private var confirmingClearPairing = false
@@ -52,6 +52,9 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    NavigationLink {
+                        RenewalSystemStatusView(background: background, renewal: renewal)
+                    } label: { Label("自动续签状态", systemImage: "info.circle") }
                     Toggle(isOn: $renewal.enabled) { Label("自动续签", systemImage: "arrow.clockwise") }
                         .onChange(of: renewal.enabled) { _, _ in
                             background.schedule()

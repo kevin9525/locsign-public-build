@@ -101,6 +101,7 @@ private struct LocSignRootView: View {
             services.renewal.manualConfirmationAvailable = tab == .signing && phase == .active
         }
         .task { await services.activate() }
+        .task { await services.background.refreshSystemStatus() }
         .onOpenURL { url in
             Task {
                 await urls.open(url)
@@ -114,7 +115,10 @@ private struct LocSignRootView: View {
         } message: { Text(urls.message ?? "") }
         .onChange(of: phase) { _, value in
             services.renewal.manualConfirmationAvailable = urls.selectedTab == .signing && value == .active
-            if value == .active { Task { await services.activate() } }
+            if value == .active {
+                Task { await services.background.refreshSystemStatus() }
+                Task { await services.activate() }
+            }
             else if value == .background {
                 services.location.markBackground()
                 services.background.schedule()
