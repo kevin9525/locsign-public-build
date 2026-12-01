@@ -468,6 +468,10 @@ final class SigningViewModel: ObservableObject {
                 let inspect = inspectPreview
                 let task = Task.detached(priority: .userInitiated) {
                     try Task.checkCancellation()
+                    let values = try url.resourceValues(forKeys: [.isRegularFileKey])
+                    guard values.isRegularFile == true else {
+                        throw LocSignError.signing("请选择可读取的 IPA 文件。")
+                    }
                     try FileManager.default.copyItem(at: url, to: copy)
                     try Task.checkCancellation()
                     let result: ImportedPreview
