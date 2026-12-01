@@ -14,7 +14,7 @@
 
 保留到期前 48 小时、失败后 6 小时、最早 15 分钟后台请求和 LocSign 自身手动续签策略。受保护记录暂时不可读时，保留稍后重试的请求并解释本地数据尚未就绪。
 
-## 验证进度
+## 验证结果
 
 基线为已交付 0.5.9（41），提交 `317bc4aff9d1d37107fc4785fcfe1e38191d6727`。分支 `feat/renewal-system-status`。
 
@@ -24,7 +24,17 @@ CI #108 发现 UIKit 类型名错误，已修正为 `UIBackgroundRefreshStatus`�
 
 完整实现 `a6c37f7` 在 CI #110 的模拟器编译及 619 项 XCTest 全部通过，包含 12 项新增状态用例。与 build 41 的测试日志比较，42 类已有编译警告一致，没有新增警告。Windows 本地 15 项打包测试和 `git diff --check` 通过。
 
-自查修正“尚无调度记录”的处理提示：切换签名 Tab 本身不会调度，因此改为完成当前操作后进入后台并重新打开。最终提示修正后的完整 CI、设备构建和 IPA 校验进行中。
+自查修正“尚无调度记录”的处理提示：切换签名 Tab 本身不会调度，因此改为完成当前操作后进入后台并重新打开。
+
+最终产品提交 `c1670b5c5b9de11784433359b971230edf5737cd` 的 [CI #111](https://github.com/kevin9525/locsign-public-build/actions/runs/46653944068) 整体成功，619 项 XCTest、16 项原生测试和 15 项打包测试全部通过，含 12 项新增状态测试。模拟器/设备构建、IPA 打包和图标检查通过，与 build 41 相比无新增编译警告。复用已有代理完成只读代码审查，未发现确定的 Critical/Important 问题。
+
+## 交付包核验
+
+交付文件 `LocSign-0.5.10-build42-unsigned.ipa`，26,092,758 字节，SHA-256：`f86776a55dfccc5ae531e683dc377c9451386536229928b85f9a4ccd6d3b809e`。
+
+GitHub artifact ID 为 `15490754842`，下载归档 SHA-256 与 GitHub 元数据一致：`d7d500a55650f284ce24aa021362eb7e2e9e99c05e4cc40ac3635b28c3c6f1b3`。内外 ZIP CRC、0.5.10 / 42、arm64、原应用标识 `com.locsign.LocSign`、未签名状态、图标和证书/DDI 资源均已核验；IPA 文档类型、回调 scheme、后台 processing 模式和后台任务标识声明正确。交付目录同时保存 `LocSign-0.5.10-build42-verification.json` 与使用说明。
+
+源代码和验证文档位于[草稿 PR #8](https://github.com/kevin9525/locsign-public-build/pull/8)，尚未合并。文档收尾不修改已通过 CI 的产品代码。
 
 ## 真机验收
 
