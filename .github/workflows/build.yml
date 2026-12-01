@@ -91,7 +91,8 @@ jobs:
             -destination 'generic/platform=iOS Simulator' -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO 2>&1 | tee build/simulator-probe.log | xcbeautify
       - name: Unit tests (simulator)
-        timeout-minutes: 25
+        # Includes simulator startup and Xcode result collection after XCTest ends.
+        timeout-minutes: 35
         run: |
           set -o pipefail
           mkdir -p build
