@@ -7,8 +7,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.5.8"
-    CURRENT_PROJECT_VERSION: "40"
+    MARKETING_VERSION: "0.5.9"
+    CURRENT_PROJECT_VERSION: "41"
     GENERATE_INFOPLIST_FILE: NO
 packages:
   OpenSSL:
@@ -55,6 +55,18 @@ targets:
       path: App/Sources/Info.plist
       properties:
         CFBundleDisplayName: LocSign
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: iOS Application Archive
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [com.apple.itunes.ipa]
+        UTImportedTypeDeclarations:
+          - UTTypeIdentifier: com.apple.itunes.ipa
+            UTTypeDescription: iOS Application Archive
+            UTTypeConformsTo: [public.data, public.archive]
+            UTTypeTagSpecification:
+              public.filename-extension: [ipa]
+              public.mime-type: [application/x-itunes-ipa]
         CFBundleURLTypes:
           - CFBundleURLName: com.locsign.network-assist
             CFBundleURLSchemes: [locsign]

@@ -1,5 +1,6 @@
 import XCTest
 import ZIPFoundation
+import UniformTypeIdentifiers
 @testable import LocSign
 
 @MainActor
@@ -82,6 +83,19 @@ final class AppURLHandlerTests: XCTestCase {
         XCTAssertFalse(router.isOpening)
     }
 
+    func testStartupAccountRestoreCanFinishBeforeBusyCheckAndImport() async throws {
+        let f = try fixture()
+        let signing = SigningViewModel(settings: f.settings)
+        var restoring = true
+        let router = AppURLHandler(signing: signing, teamID: { "" }, prepare: {
+            await Task.yield()
+            restoring = false
+        }, blocked: { restoring })
+        await router.open(try f.ipa())
+        XCTAssertNotNil(signing.ipaPreview)
+        XCTAssertNil(router.message)
+    }
+
     func testRepeatedOpenWhilePreparingKeepsFirstRequestAndReportsBusy() async throws {
         let f = try fixture()
         let first = try f.ipa()
@@ -141,8 +155,12 @@ final class AppURLHandlerTests: XCTestCase {
         let launched = expectation(description: "shortcut launched")
         var request: URL?
         let runner = LocationShortcutRunner(openURL: { request = $0; launched.fulfill(); return true })
-        let router = AppURLHandler(signing: SigningViewModel(settings: f.settings), teamID: { "" }, callback: { runner.handle($0) })
+        let router = AppURLHandler(signing: SigningViewModel(settings: f.settings), teamID: { "" },
+                                   blocked: { true }, callback: { runner.handle($0) })
         router.selectedTab = .location
+        let navigation = router.navigationID
+        let token = try XCTUnwrap(f.settings.beginOperation())
+        defer { f.settings.endOperation(token) }
         let work = Task { try await runner.run(.disable) }
         await fulfillment(of: [launched], timeout: 3)
         let query = try XCTUnwrap(URLComponents(url: XCTUnwrap(request), resolvingAgainstBaseURL: false)?.queryItems)
@@ -153,6 +171,8 @@ final class AppURLHandlerTests: XCTestCase {
         XCTAssertFalse(stillPending, "Router must forward the callback")
         try await work.value
         XCTAssertEqual(router.selectedTab, .location)
+        XCTAssertEqual(router.navigationID, navigation)
+        XCTAssertEqual(f.settings.operationID, token)
         XCTAssertNil(router.message)
     }
 
@@ -177,6 +197,8 @@ final class AppURLHandlerTests: XCTestCase {
         let ipaType = try XCTUnwrap(imported.first { $0["UTTypeIdentifier"] as? String == "com.apple.itunes.ipa" })
         let tags = try XCTUnwrap(ipaType["UTTypeTagSpecification"] as? [String: Any])
         XCTAssertEqual(tags["public.filename-extension"] as? [String], ["ipa"])
+        let resolved = try XCTUnwrap(UTType(filenameExtension: "ipa"))
+        XCTAssertTrue(resolved.conforms(to: .data), "IPA must resolve as a file type in the running app")
         let urlTypes = try XCTUnwrap(info["CFBundleURLTypes"] as? [[String: Any]])
         XCTAssertTrue(urlTypes.flatMap { $0["CFBundleURLSchemes"] as? [String] ?? [] }.contains("locsign"))
     }
