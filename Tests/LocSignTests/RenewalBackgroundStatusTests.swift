@@ -222,7 +222,7 @@ final class RenewalBackgroundStatusTests: XCTestCase {
 @MainActor
 private final class RenewalStatusSystemFixture: RenewalSystemAccess {
     var authorization: UNAuthorizationStatus = .notDetermined
-    var refreshStatus: UIApplication.BackgroundRefreshStatus = .available
+    var refreshStatus: UIBackgroundRefreshStatus = .available
     var permissionResult = true
     var authorizationAfterRequest: UNAuthorizationStatus = .authorized
     var permissionRequests = 0
@@ -232,7 +232,7 @@ private final class RenewalStatusSystemFixture: RenewalSystemAccess {
     var delayNextRead = false
     let readEntered = XCTestExpectation(description: "permission read entered")
     private var continuation: CheckedContinuation<Void, Never>?
-    var backgroundRefreshStatus: UIApplication.BackgroundRefreshStatus { refreshStatus }
+    var backgroundRefreshStatus: UIBackgroundRefreshStatus { refreshStatus }
     func notificationAuthorization() async -> UNAuthorizationStatus {
         let result = authorization
         if delayNextRead {

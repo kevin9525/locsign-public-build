@@ -9,7 +9,7 @@ final class RenewalBackgroundService: ObservableObject {
     @Published private(set) var scheduleState: RenewalScheduleState = .notChecked
     @Published private(set) var lastScheduleCheck: Date?
     @Published private(set) var notificationAuthorization: UNAuthorizationStatus?
-    @Published private(set) var backgroundRefreshStatus: UIApplication.BackgroundRefreshStatus?
+    @Published private(set) var backgroundRefreshStatus: UIBackgroundRefreshStatus?
     @Published private(set) var isRefreshingStatus = false
     private let renewal: AppRenewalCoordinator
     private let library: ManagedAppLibrary

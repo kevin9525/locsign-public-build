@@ -18,7 +18,7 @@ enum RenewalScheduleState: Equatable {
 
 @MainActor
 protocol RenewalSystemAccess {
-    var backgroundRefreshStatus: UIApplication.BackgroundRefreshStatus { get }
+    var backgroundRefreshStatus: UIBackgroundRefreshStatus { get }
     func notificationAuthorization() async -> UNAuthorizationStatus
     func requestNotifications() async -> Bool
     func cancelRequest(identifier: String)
@@ -27,7 +27,7 @@ protocol RenewalSystemAccess {
 
 @MainActor
 final class SystemRenewalAccess: RenewalSystemAccess {
-    var backgroundRefreshStatus: UIApplication.BackgroundRefreshStatus { UIApplication.shared.backgroundRefreshStatus }
+    var backgroundRefreshStatus: UIBackgroundRefreshStatus { UIApplication.shared.backgroundRefreshStatus }
     func notificationAuthorization() async -> UNAuthorizationStatus {
         await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
     }
