@@ -14,8 +14,8 @@ enum LocationSelectionState: Equatable { case empty, invalid, pending, accepted,
 
 @MainActor
 struct LocationAddressRequest {
-    let results: () async throws -> [MKMapItem]
-    let cancel: () -> Void
+    let results: @MainActor () async throws -> [MKMapItem]
+    let cancel: @MainActor () -> Void
 
     static func mapKit(_ query: String) -> Self {
         let request = MKLocalSearch.Request()

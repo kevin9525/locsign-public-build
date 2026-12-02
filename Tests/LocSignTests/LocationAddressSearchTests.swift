@@ -4,7 +4,7 @@ import MapKit
 
 @MainActor
 final class LocationAddressSearchTests: XCTestCase {
-    private func model(
+    private func makeModel(
         _ makeSearch: @escaping @MainActor (String) -> LocationAddressRequest
     ) throws -> LocationViewModel {
         let suite = UUID().uuidString
@@ -27,7 +27,7 @@ final class LocationAddressSearchTests: XCTestCase {
     func testEditingRemovesVisibleResultsWithoutStartingAnotherSearchOrSelectingAPlace() async throws {
         let first = item("A")
         var queries: [String] = []
-        let model = try model { query in
+        let model = try makeModel { query in
             queries.append(query)
             return .init(results: { [first] }, cancel: {})
         }
@@ -46,7 +46,7 @@ final class LocationAddressSearchTests: XCTestCase {
             var release: CheckedContinuation<Void, Never>?
             var cancelled = false
             let first = item("A")
-            let model = try model { _ in
+            let model = try makeModel { _ in
                 .init(results: {
                     await withCheckedContinuation { continuation in
                         release = continuation
@@ -70,12 +70,26 @@ final class LocationAddressSearchTests: XCTestCase {
         }
     }
 
+    func testEditBeforeLookupStartsSkipsSupersededRequest() async throws {
+        var started = false
+        let model = try makeModel { _ in
+            .init(results: { started = true; return [] }, cancel: {})
+        }
+        model.searchText = "A"
+        let request = model.searchAddress()
+        model.searchText = "B"
+        await request?.value
+        XCTAssertFalse(started)
+        XCTAssertFalse(model.isSearching)
+        XCTAssertNil(model.searchMessage)
+    }
+
     func testOlderCompletionLeavesNewerRequestRunning() async throws {
         let firstStarted = expectation(description: "First lookup started")
         let secondStarted = expectation(description: "Second lookup started")
         var finishFirst: CheckedContinuation<Void, Never>?
         var finishSecond: CheckedContinuation<Void, Never>?
-        let model = try model { query in
+        let model = try makeModel { query in
             .init(results: {
                 await withCheckedContinuation { continuation in
                     if query == "A" {
@@ -108,7 +122,7 @@ final class LocationAddressSearchTests: XCTestCase {
     func testRetryClearsPreviousResultsAndSearchFailurePreservesLocationError() async throws {
         let first = item("A")
         var calls = 0
-        let model = try model { _ in
+        let model = try makeModel { _ in
             calls += 1
             if calls == 1 { return .init(results: { [first] }, cancel: {}) }
             return .init(results: { throw URLError(.notConnectedToInternet) }, cancel: {})
@@ -129,7 +143,7 @@ final class LocationAddressSearchTests: XCTestCase {
 
     func testEmptyResponseAndMapKitNoMatchHaveTheSameFeedback() async throws {
         for reportsError in [false, true] {
-            let model = try model { _ in
+            let model = try makeModel { _ in
                 .init(results: {
                     if reportsError { throw NSError(domain: MKErrorDomain, code: MKError.Code.placemarkNotFound.rawValue) }
                     return []
