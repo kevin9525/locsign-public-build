@@ -84,7 +84,10 @@ xcodebuild build -project LocSign.xcodeproj -scheme LocSign \
   -sdk iphoneos -configuration Release CODE_SIGNING_ALLOWED=NO \
   CODE_SIGNING_REQUIRED=NO -derivedDataPath build
 python3 .ci/make-ipa.py
+python3 .ci/ipa-checksum.py build/LocSign.ipa
 ```
+
+解压含校验文件的 `LocSign-ipa` 构建产物后，打开 `LocSign.ipa.sha256`，第一行是包内版本和构建号。在解压目录运行 `shasum -a 256 -c LocSign.ipa.sha256`（macOS）或 `sha256sum -c LocSign.ipa.sha256`（Linux），显示 `LocSign.ipa: OK` 表示文件与记录一致。Windows PowerShell 可运行 `Get-FileHash .\LocSign.ipa -Algorithm SHA256`，将结果与校验文件第二行的哈希比较。
 
 生成的是未签名 IPA，需要使用自己的 Apple ID 经 Sideloadly 等工具安装，不能直接点击安装。
 

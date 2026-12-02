@@ -140,10 +140,17 @@ jobs:
         run: python3 .ci/make-ipa.py
       - name: Verify app icon in IPA
         run: python3 .ci/verify-app-icon.py --ipa build/LocSign.ipa
+      - name: Record version and verify IPA checksum
+        working-directory: build
+        run: |
+          python3 ../.ci/ipa-checksum.py LocSign.ipa
+          shasum -a 256 -c LocSign.ipa.sha256
       - uses: actions/upload-artifact@v4
         with:
           name: LocSign-ipa
-          path: build/LocSign.ipa
+          path: |
+            build/LocSign.ipa
+            build/LocSign.ipa.sha256
           if-no-files-found: error
       - name: Save build diagnostics
         if: always()
