@@ -12,6 +12,19 @@ enum LocationConnectionMode: String, CaseIterable, Identifiable {
 enum LocationDeviceState: Equatable { case unknown, accepted, restored }
 enum LocationSelectionState: Equatable { case empty, invalid, pending, accepted, unconfirmed }
 
+@MainActor
+struct LocationAddressRequest {
+    let results: () async throws -> [MKMapItem]
+    let cancel: () -> Void
+
+    static func mapKit(_ query: String) -> Self {
+        let request = MKLocalSearch.Request()
+        request.naturalLanguageQuery = query
+        let search = MKLocalSearch(request: request)
+        return Self(results: { try await search.start().mapItems }, cancel: { search.cancel() })
+    }
+}
+
 /// A successful request in this process, not a reading of the device's GPS.
 struct AcceptedLocation: Equatable {
     let latitude: Double
@@ -41,6 +54,7 @@ final class LocationViewModel: ObservableObject {
     @Published private(set) var selected: CLLocationCoordinate2D?
     @Published private(set) var isBusy = false
     @Published private(set) var isSearching = false
+    @Published private(set) var searchMessage: String?
     @Published private(set) var status = "尚未应用模拟定位"
     @Published private(set) var error: String?
     @Published private(set) var networkAssistStatus: String?
@@ -61,7 +75,8 @@ final class LocationViewModel: ObservableObject {
     private let networkAssist: LocationNetworkAssist
     private let shortcutRunner: LocationShortcutRunner
     private var sessionFailure: String?
-    private var search: MKLocalSearch?
+    private let makeAddressSearch: @MainActor (String) -> LocationAddressRequest
+    private var search: LocationAddressRequest?
     private var searchID = UUID()
     private var operation: Task<Void, Never>?
     private var backgrounded = false
@@ -91,7 +106,9 @@ final class LocationViewModel: ObservableObject {
     }
 
     init(settings: InstallationSettings, controller: (any DeviceLocationControlling)? = nil,
-         networkAssist: LocationNetworkAssist? = nil) {
+         networkAssist: LocationNetworkAssist? = nil,
+         makeAddressSearch: (@MainActor (String) -> LocationAddressRequest)? = nil) {
+        self.makeAddressSearch = makeAddressSearch ?? { LocationAddressRequest.mapKit($0) }
         let controller = controller ?? DeviceLocationController()
         self.settings = settings; self.controller = controller
         places = LocationPlacesStore(defaults: settings.defaults)
@@ -226,20 +243,23 @@ final class LocationViewModel: ObservableObject {
         do { let coordinate = try enteredCoordinate(); _ = try displayedCoordinate(coordinate, system: inputSystem); storeSelection(coordinate); error = nil }
         catch { self.error = error.localizedDescription }
     }
-    func searchAddress() async {
+    @discardableResult
+    func searchAddress() -> Task<Void, Never>? {
         search?.cancel()
         let id = UUID(); searchID = id
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { searchResults = []; isSearching = false; search = nil; return }
+        guard !query.isEmpty else { searchResults = []; isSearching = false; search = nil; return nil }
         isSearching = true
-        let request = MKLocalSearch.Request(); request.naturalLanguageQuery = query
-        let current = MKLocalSearch(request: request); search = current
-        defer { if searchID == id { isSearching = false; search = nil } }
-        do {
-            let response = try await current.start()
-            guard searchID == id else { return }
-            searchResults = Array(response.mapItems.prefix(15)); error = nil
-        } catch { if searchID == id { self.error = "地址搜索失败：" + error.localizedDescription } }
+        let current = makeAddressSearch(query)
+        search = current
+        return Task {
+            defer { if searchID == id { isSearching = false; search = nil } }
+            do {
+                let items = try await current.results()
+                guard searchID == id else { return }
+                searchResults = Array(items.prefix(15)); error = nil
+            } catch { if searchID == id { self.error = "地址搜索失败：" + error.localizedDescription } }
+        }
     }
     func setConnectionMode(_ mode: LocationConnectionMode) {
         guard !isBusy, settings.operationID == nil, !networkAssist.requiresRestore else { return }

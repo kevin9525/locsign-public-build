@@ -301,12 +301,12 @@ struct LocationView: View {
 
     private func search() {
         searchFocused = false
-        Task { await model.searchAddress() }
+        model.searchAddress()
     }
 
     private func clearSearch() {
         model.searchText = ""
-        Task { await model.searchAddress() }
+        model.searchAddress()
     }
 
     private func focus(on point: CLLocationCoordinate2D?) {
