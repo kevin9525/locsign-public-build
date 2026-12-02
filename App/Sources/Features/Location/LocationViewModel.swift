@@ -276,7 +276,7 @@ final class LocationViewModel: ObservableObject {
             } catch {
                 guard searchID == id else { return }
                 let reason = error as NSError
-                if reason.domain == MKErrorDomain && reason.code == MKError.Code.placemarkNotFound.rawValue {
+                if reason.domain == MKErrorDomain && reason.code == Int(MKError.Code.placemarkNotFound.rawValue) {
                     searchMessage = noMatches
                 } else {
                     searchMessage = "地址搜索失败：" + error.localizedDescription

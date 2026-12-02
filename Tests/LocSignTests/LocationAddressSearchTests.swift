@@ -145,7 +145,9 @@ final class LocationAddressSearchTests: XCTestCase {
         for reportsError in [false, true] {
             let model = try makeModel { _ in
                 .init(results: {
-                    if reportsError { throw NSError(domain: MKErrorDomain, code: MKError.Code.placemarkNotFound.rawValue) }
+                    if reportsError {
+                        throw NSError(domain: MKErrorDomain, code: Int(MKError.Code.placemarkNotFound.rawValue))
+                    }
                     return []
                 }, cancel: {})
             }
