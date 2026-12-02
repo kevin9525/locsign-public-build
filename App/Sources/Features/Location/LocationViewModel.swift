@@ -45,8 +45,8 @@ struct AcceptedLocation: Equatable {
 
 @MainActor
 final class LocationViewModel: ObservableObject {
-    @Published var latitude = "" { didSet { dropPlaceNameIfEdited() } }
-    @Published var longitude = "" { didSet { dropPlaceNameIfEdited() } }
+    @Published var latitude = "" { didSet { if latitude != oldValue { coordinateFieldsChanged() } } }
+    @Published var longitude = "" { didSet { if longitude != oldValue { coordinateFieldsChanged() } } }
     @Published var searchText = "" {
         didSet {
             if searchText != oldValue { resetAddressSearch() }
@@ -212,7 +212,9 @@ final class LocationViewModel: ObservableObject {
         selectedPlaceName = trimmed?.isEmpty == false ? trimmed : nil
         namedFields = selectedPlaceName == nil ? nil : (latitude, longitude)
     }
-    private func dropPlaceNameIfEdited() {
+    private func coordinateFieldsChanged() {
+        // The old marker no longer previews these fields. Acceptance history is separate.
+        selected = nil
         guard let namedFields, namedFields.latitude != latitude || namedFields.longitude != longitude else { return }
         self.namedFields = nil
         selectedPlaceName = nil
@@ -234,9 +236,10 @@ final class LocationViewModel: ObservableObject {
         return .init(latitude: point.latitude, longitude: point.longitude)
     }
     private func storeSelection(_ point: LocationCoordinate) {
-        selected = try? displayedCoordinate(point, system: inputSystem)
         latitude = String(format: "%.6f", point.latitude)
         longitude = String(format: "%.6f", point.longitude)
+        // Field observers invalidate the old preview; publish the new one afterwards.
+        selected = try? displayedCoordinate(point, system: inputSystem)
         settings.defaults.set(point.latitude, forKey: "location.latitude")
         settings.defaults.set(point.longitude, forKey: "location.longitude")
         settings.defaults.set(inputSystem.rawValue, forKey: "location.coordinateSystem")

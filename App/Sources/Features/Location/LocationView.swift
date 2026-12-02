@@ -262,6 +262,8 @@ struct LocationView: View {
                     focus(on: model.selected)
                 }
                 .disabled(locked)
+                Text("修改经纬度后，旧标记会收起。点击上方按钮预览新坐标，再点“应用定位”。")
+                    .font(.caption).foregroundStyle(.secondary)
 
                 Divider()
 
