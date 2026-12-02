@@ -7,8 +7,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.5.10"
-    CURRENT_PROJECT_VERSION: "42"
+    MARKETING_VERSION: "0.5.11"
+    CURRENT_PROJECT_VERSION: "43"
     GENERATE_INFOPLIST_FILE: NO
 packages:
   OpenSSL:
