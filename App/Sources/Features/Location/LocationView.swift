@@ -36,6 +36,9 @@ struct LocationView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     searchBar
+                    if let message = model.searchMessage {
+                        Text(message).font(.footnote).foregroundStyle(.secondary)
+                    }
                     if !model.searchResults.isEmpty { searchResultsList }
                     map
                     LocationPlacesSection(model: model, places: model.places, settings: settings) { place in
@@ -306,7 +309,6 @@ struct LocationView: View {
 
     private func clearSearch() {
         model.searchText = ""
-        model.searchAddress()
     }
 
     private func focus(on point: CLLocationCoordinate2D?) {

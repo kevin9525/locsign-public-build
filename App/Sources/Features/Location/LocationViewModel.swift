@@ -47,7 +47,11 @@ struct AcceptedLocation: Equatable {
 final class LocationViewModel: ObservableObject {
     @Published var latitude = "" { didSet { dropPlaceNameIfEdited() } }
     @Published var longitude = "" { didSet { dropPlaceNameIfEdited() } }
-    @Published var searchText = ""
+    @Published var searchText = "" {
+        didSet {
+            if searchText != oldValue { resetAddressSearch() }
+        }
+    }
     @Published private(set) var inputSystem: LocationCoordinateSystem = .wgs84
     @Published private(set) var mapRegion: LocationMapRegion = .mainlandChina
     @Published private(set) var searchResults: [MKMapItem] = []
@@ -243,22 +247,43 @@ final class LocationViewModel: ObservableObject {
         do { let coordinate = try enteredCoordinate(); _ = try displayedCoordinate(coordinate, system: inputSystem); storeSelection(coordinate); error = nil }
         catch { self.error = error.localizedDescription }
     }
+    private func resetAddressSearch() {
+        searchID = UUID()
+        search?.cancel()
+        search = nil
+        isSearching = false
+        searchResults = []
+        searchMessage = nil
+    }
+
     @discardableResult
     func searchAddress() -> Task<Void, Never>? {
-        search?.cancel()
-        let id = UUID(); searchID = id
+        resetAddressSearch()
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { searchResults = []; isSearching = false; search = nil; return nil }
-        isSearching = true
+        guard !query.isEmpty else { return nil }
+        let id = searchID
         let current = makeAddressSearch(query)
         search = current
+        isSearching = true
         return Task {
-            defer { if searchID == id { isSearching = false; search = nil } }
+            guard searchID == id else { return }
+            let noMatches = "未找到匹配地点，可尝试街道名或附近地标。"
             do {
                 let items = try await current.results()
                 guard searchID == id else { return }
-                searchResults = Array(items.prefix(15)); error = nil
-            } catch { if searchID == id { self.error = "地址搜索失败：" + error.localizedDescription } }
+                searchResults = Array(items.prefix(15))
+                if items.isEmpty { searchMessage = noMatches }
+            } catch {
+                guard searchID == id else { return }
+                let reason = error as NSError
+                if reason.domain == MKErrorDomain && reason.code == MKError.Code.placemarkNotFound.rawValue {
+                    searchMessage = noMatches
+                } else {
+                    searchMessage = "地址搜索失败：" + error.localizedDescription
+                }
+            }
+            isSearching = false
+            search = nil
         }
     }
     func setConnectionMode(_ mode: LocationConnectionMode) {
