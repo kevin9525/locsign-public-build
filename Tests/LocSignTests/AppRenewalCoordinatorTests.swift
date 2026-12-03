@@ -384,6 +384,121 @@ final class AppRenewalCoordinatorTests: XCTestCase {
         XCTAssertFalse(fixture.coordinator.isRunning)
     }
 
+    func testCancellationDuringSigningFailureDoesNotNotifyOrStartNextApp() async throws {
+        for cancelParent in [false, true] {
+            let fixture = try await setup(appCount: 2)
+            fixture.signer.delayed = true
+            fixture.signer.failure = LocSignError.signing("Synthetic signer failed while draining")
+            let original = fixture.library.apps
+            var notifications: [String] = []
+            fixture.coordinator.notifyFailure = { notifications.append($0) }
+            let task = Task { await fixture.coordinator.runDue() }
+            await fulfillment(of: [fixture.signer.started], timeout: 5)
+            let lock = try XCTUnwrap(fixture.settings.operationID)
+
+            if cancelParent { task.cancel() } else { fixture.coordinator.cancel() }
+            XCTAssertTrue(fixture.coordinator.isRunning)
+            XCTAssertEqual(fixture.settings.operationID, lock, "Keep the lock until the signer drains")
+            fixture.signer.release()
+            let result = await task.value
+
+            XCTAssertFalse(result)
+            XCTAssertTrue(notifications.isEmpty, "A cancelled run must not issue a failure notification")
+            XCTAssertTrue(fixture.coordinator.error?.contains("暂停") == true)
+            XCTAssertFalse(fixture.coordinator.error?.contains("Synthetic signer") == true)
+            XCTAssertFalse(fixture.account.requiresLogin)
+            XCTAssertEqual(fixture.signer.inputs.count, 1)
+            let uploads = await fixture.installer.uploads
+            XCTAssertTrue(uploads.isEmpty)
+            let reopened = ManagedAppLibrary(directory: fixture.folder)
+            for (index, app) in original.enumerated() {
+                let saved = try XCTUnwrap(reopened.apps.first { $0.id == app.id })
+                XCTAssertEqual(saved.profileExpiry, app.profileExpiry)
+                XCTAssertEqual(saved.certificateExpiry, app.certificateExpiry)
+                XCTAssertEqual(saved.installedAt, app.installedAt)
+                XCTAssertEqual(try Data(contentsOf: reopened.sourceURL(for: app.id)),
+                               Data("original IPA \(index)".utf8))
+                XCTAssertNil(saved.pending)
+            }
+            let next = try XCTUnwrap(reopened.apps.first { $0.id == original[1].id })
+            XCTAssertNil(next.lastAttempt)
+            XCTAssertNil(next.lastError)
+            XCTAssertNil(fixture.settings.operationID)
+            XCTAssertFalse(fixture.coordinator.isRunning)
+        }
+    }
+
+    func testCancellationSignalsStopQueueWithoutFailureNotification() async throws {
+        let cancellations: [Error] = [CancellationError(), ProvisioningError.cancelled]
+        for cancellation in cancellations {
+            let fixture = try await setup(appCount: 2)
+            fixture.signer.failure = cancellation
+            let nextID = try XCTUnwrap(fixture.library.apps.last?.id)
+            var notifications: [String] = []
+            fixture.coordinator.notifyFailure = { notifications.append($0) }
+
+            let result = await fixture.coordinator.runDue()
+
+            XCTAssertFalse(result)
+            XCTAssertTrue(notifications.isEmpty)
+            XCTAssertEqual(fixture.signer.inputs.count, 1, "A cancellation signal stops the whole queue")
+            XCTAssertTrue(fixture.coordinator.error?.contains("暂停") == true)
+            let next = try XCTUnwrap(fixture.library.apps.first { $0.id == nextID })
+            XCTAssertNil(next.lastAttempt)
+            XCTAssertNil(next.lastError)
+            XCTAssertNil(fixture.settings.operationID)
+            XCTAssertFalse(fixture.coordinator.isRunning)
+        }
+    }
+
+    func testUncancelledSigningFailureStillNotifiesAndContinuesQueue() async throws {
+        let fixture = try await setup(appCount: 2)
+        fixture.signer.failure = LocSignError.signing("Synthetic signing failure")
+        let original = fixture.library.apps
+        var notifications: [String] = []
+        fixture.coordinator.notifyFailure = { notifications.append($0) }
+
+        let result = await fixture.coordinator.runDue()
+
+        XCTAssertFalse(result)
+        XCTAssertEqual(notifications, original.map(\.name))
+        XCTAssertEqual(fixture.signer.inputs.count, 2)
+        XCTAssertTrue(fixture.coordinator.error?.contains("Synthetic signing failure") == true)
+        for app in fixture.library.apps {
+            XCTAssertEqual(app.lastAttempt, date)
+            XCTAssertEqual(app.nextAttempt, date.addingTimeInterval(6 * 3600))
+            XCTAssertTrue(app.lastError?.contains("Synthetic signing failure") == true)
+        }
+        XCTAssertNil(fixture.settings.operationID)
+    }
+
+    func testPausedRenewalKeepsAutomaticCooldownAndAllowsImmediateManualRetry() async throws {
+        let fixture = try await setup()
+        fixture.signer.failure = CancellationError()
+        let original = try XCTUnwrap(fixture.library.apps.first)
+        let paused = await fixture.coordinator.runDue()
+        XCTAssertFalse(paused)
+        let saved = try XCTUnwrap(ManagedAppLibrary(directory: fixture.folder).apps.first)
+        XCTAssertEqual(saved.profileExpiry, original.profileExpiry)
+        XCTAssertEqual(saved.nextAttempt, date.addingTimeInterval(6 * 3600))
+        XCTAssertTrue(saved.lastError?.contains("手动") == true)
+        XCTAssertTrue(saved.lastError?.contains("冷却") == true)
+        XCTAssertFalse(saved.lastError?.contains("下次打开") == true)
+
+        fixture.signer.failure = nil
+        let suppressed = await fixture.coordinator.runDue()
+        XCTAssertTrue(suppressed)
+        XCTAssertEqual(fixture.signer.inputs.count, 1)
+        let retried = await fixture.coordinator.renew(id: original.id)
+        XCTAssertTrue(retried)
+        let renewed = try XCTUnwrap(fixture.library.apps.first)
+        XCTAssertEqual(renewed.profileExpiry, date.addingTimeInterval(7 * 86400))
+        XCTAssertNil(renewed.nextAttempt)
+        XCTAssertNil(renewed.lastError)
+        XCTAssertNil(fixture.coordinator.error)
+        XCTAssertNil(fixture.settings.operationID)
+    }
+
     func testBackendReturningInsufficientFreshnessCannotReachSignerOrInstaller() async throws {
         let fixture = try await setup(profileLifetime: 48 * 3600)
         let original = fixture.library.apps.first?.profileExpiry
@@ -507,11 +622,20 @@ private final class RenewalClockFixture {
 @MainActor
 private final class RenewalSignerFixture {
     struct Input { let bytes: Data; let material: ProvisioningMaterial }
+    let started = XCTestExpectation(description: "Renewal signer entered")
+    var delayed = false
+    var failure: Error?
+    private var continuation: CheckedContinuation<Void, Never>?
     private(set) var inputs: [Input] = []
     private let directory: URL
     init(directory: URL) { self.directory = directory }
+    func release() { continuation?.resume(); continuation = nil }
     func sign(_ source: URL, _ material: ProvisioningMaterial) async throws -> URL {
         inputs.append(.init(bytes: try Data(contentsOf: source), material: material))
+        if delayed && inputs.count == 1 {
+            await withCheckedContinuation { continuation = $0; started.fulfill() }
+        }
+        if let failure { throw failure }
         let output = directory.appendingPathComponent(UUID().uuidString + ".ipa")
         try Data("signed IPA".utf8).write(to: output)
         return output
