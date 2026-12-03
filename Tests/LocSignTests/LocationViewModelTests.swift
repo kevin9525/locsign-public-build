@@ -5,6 +5,83 @@ import CoreLocation
 
 @MainActor
 final class LocationViewModelTests: XCTestCase {
+    func testEditingEitherCoordinateHidesPreviousPreviewAndPreservesAcceptedHistory() async throws {
+        for editLatitude in [false, true] {
+            for name in [nil, "地点 A"] as [String?] {
+                let fixture = try setup()
+                fixture.model.selectSearchCoordinate(.init(latitude: 31, longitude: 118), countryCode: "US", name: name)
+                await perform(fixture.model) { fixture.model.apply() }
+                let accepted = try XCTUnwrap(fixture.model.lastAcceptedLocation)
+                XCTAssertNotNil(fixture.model.selected)
+
+                if editLatitude { fixture.model.latitude = "32" }
+                else { fixture.model.longitude = "119" }
+
+                XCTAssertNil(fixture.model.selected, "An edited field must not leave the previous point labelled as the current selection")
+                XCTAssertNil(fixture.model.selectedPlaceName)
+                XCTAssertEqual(fixture.model.lastAcceptedLocation, accepted)
+                XCTAssertEqual(fixture.model.selectionState, .pending)
+                XCTAssertEqual(fixture.controller.setRequests.count, 1)
+                XCTAssertEqual(fixture.settings.defaults.double(forKey: "location.latitude"), 31)
+                XCTAssertEqual(fixture.settings.defaults.double(forKey: "location.longitude"), 118)
+            }
+        }
+    }
+
+    func testInvalidEditedCoordinateCannotRestorePreviousMarkerOrOverwriteSavedPoint() throws {
+        for input in [("", "118"), ("not-a-number", "118"), ("nan", "118"),
+                      ("infinity", "118"), ("91", "118"), ("31", "181")] {
+            let fixture = try setup()
+            fixture.model.selectMapCoordinate(.init(latitude: 31, longitude: 118))
+            XCTAssertNotNil(fixture.model.selected)
+            fixture.model.latitude = input.0
+            fixture.model.longitude = input.1
+            XCTAssertNil(fixture.model.selected)
+
+            fixture.model.selectManual()
+            XCTAssertNil(fixture.model.selected)
+            XCTAssertNotNil(fixture.model.error)
+            fixture.model.setMapRegion(.mainlandChina)
+            XCTAssertNil(fixture.model.selected)
+            XCTAssertEqual(fixture.settings.defaults.double(forKey: "location.latitude"), 31)
+            XCTAssertEqual(fixture.settings.defaults.double(forKey: "location.longitude"), 118)
+            XCTAssertTrue(fixture.controller.setRequests.isEmpty)
+        }
+    }
+
+    func testManualPreviewAfterEditingUsesCurrentCoordinateWithoutChangingDeviceHistory() async throws {
+        let fixture = try setup()
+        fixture.model.selectSearchCoordinate(.init(latitude: 31, longitude: 118), countryCode: "US", name: "地点 A")
+        await perform(fixture.model) { fixture.model.apply() }
+        let accepted = try XCTUnwrap(fixture.model.lastAcceptedLocation)
+        fixture.model.latitude = "32.250000"
+        fixture.model.longitude = "119.500000"
+        XCTAssertNil(fixture.model.selected)
+
+        fixture.model.selectManual()
+
+        XCTAssertNil(fixture.model.error)
+        XCTAssertEqual(fixture.model.selected?.latitude, 32.25)
+        XCTAssertEqual(fixture.model.selected?.longitude, 119.5)
+        XCTAssertNil(fixture.model.selectedPlaceName)
+        XCTAssertEqual(fixture.model.lastAcceptedLocation, accepted)
+        XCTAssertEqual(fixture.model.selectionState, .pending)
+        XCTAssertEqual(fixture.controller.setRequests.count, 1)
+        XCTAssertEqual(fixture.settings.defaults.double(forKey: "location.latitude"), 32.25)
+        XCTAssertEqual(fixture.settings.defaults.double(forKey: "location.longitude"), 119.5)
+    }
+
+    func testAssigningUnchangedCoordinateKeepsCurrentPreview() throws {
+        let fixture = try setup()
+        fixture.model.selectSearchCoordinate(.init(latitude: 31, longitude: 118), countryCode: "US", name: "地点 A")
+        fixture.model.latitude = "31.000000"
+        fixture.model.longitude = "118.000000"
+        XCTAssertEqual(fixture.model.selected?.latitude, 31)
+        XCTAssertEqual(fixture.model.selected?.longitude, 118)
+        XCTAssertEqual(fixture.model.selectedPlaceName, "地点 A")
+        XCTAssertTrue(fixture.controller.setRequests.isEmpty)
+    }
+
     func testImportFavoriteKeepsSelectionAndDoesNotSendDeviceRequest() throws {
         let fixture = try setup()
         enterValidCoordinate(fixture.model)
