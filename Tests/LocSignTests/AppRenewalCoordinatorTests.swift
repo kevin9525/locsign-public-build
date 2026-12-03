@@ -385,10 +385,16 @@ final class AppRenewalCoordinatorTests: XCTestCase {
     }
 
     func testCancellationDuringSigningFailureDoesNotNotifyOrStartNextApp() async throws {
-        for cancelParent in [false, true] {
+        let cases: [(Bool, Error)] = [
+            (false, LocSignError.signing("Synthetic signer failed while draining")),
+            (true, LocSignError.signing("Synthetic signer failed while draining")),
+            (false, ProvisioningError.invalidAccount),
+            (true, ProvisioningError.invalidAccount)
+        ]
+        for (cancelParent, failure) in cases {
             let fixture = try await setup(appCount: 2)
             fixture.signer.delayed = true
-            fixture.signer.failure = LocSignError.signing("Synthetic signer failed while draining")
+            fixture.signer.failure = failure
             let original = fixture.library.apps
             var notifications: [String] = []
             fixture.coordinator.notifyFailure = { notifications.append($0) }
@@ -397,6 +403,8 @@ final class AppRenewalCoordinatorTests: XCTestCase {
             let lock = try XCTUnwrap(fixture.settings.operationID)
 
             if cancelParent { task.cancel() } else { fixture.coordinator.cancel() }
+            // Give queued actor work a turn while the signer remains suspended.
+            await Task { @MainActor in }.value
             XCTAssertTrue(fixture.coordinator.isRunning)
             XCTAssertEqual(fixture.settings.operationID, lock, "Keep the lock until the signer drains")
             fixture.signer.release()
