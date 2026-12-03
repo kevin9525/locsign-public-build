@@ -85,12 +85,19 @@ final class AppRenewalCoordinator: ObservableObject {
                     stage = SelfInstallationAwaitingVerification.message
                 } catch {
                     succeeded = false
-                    if ProvisioningError.requiresLogin(after: error) { account.requireLogin() }
-                    let message = error is CancellationError ? "续签已暂停，下次打开 App 时重试" : ProvisioningRedaction.redact(error.localizedDescription)
+                    // Native signing drains after cancellation and can still throw
+                    // an ordinary error. Cancellation wins over that late result.
+                    let cancelled = Task.isCancelled || error is CancellationError
+                        || (error as? ProvisioningError) == .cancelled
+                    if !cancelled && ProvisioningError.requiresLogin(after: error) { account.requireLogin() }
+                    let message = cancelled
+                        ? "续签已暂停，可手动重试；自动重试仍受冷却时间限制，详见续签详情。"
+                        : ProvisioningRedaction.redact(error.localizedDescription)
                     self.error = message
                     try? library.fail(id: id, message: message, preservePending: app.identity.signingBundleID == runningBundleID)
-                    stage = "\(app.name) 续签未完成"
-                    if automatic && !(error is CancellationError) { await notifyFailure?(app.name) }
+                    stage = "\(app.name)" + (cancelled ? " 续签已暂停" : " 续签未完成")
+                    if cancelled { return false }
+                    if automatic { await notifyFailure?(app.name) }
                     if Task.isCancelled { return false }
                 }
             }
